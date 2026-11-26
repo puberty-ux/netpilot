@@ -29,6 +29,8 @@ class RouterWeb {
         'Authorization':
             'Basic ${base64Encode(utf8.encode('${s.username}:${s.password}'))}',
         'User-Agent': 'Mozilla/5.0 (Linux; Android) NetPilot',
+        // TrendChip firmware answers 403 to inner pages without a same-site Referer.
+        'Referer': 'http://${s.host}/',
       };
 
   Uri _uri(String path) => Uri.parse('http://${s.host}$path');
@@ -62,6 +64,7 @@ class RouterWeb {
           auth = true;
           continue;
         }
+        if (r.statusCode == 403) continue;
         if (r.statusCode != 200) continue;
         anyOk = true;
         final body = latin1.decode(r.bodyBytes, allowInvalid: true);
