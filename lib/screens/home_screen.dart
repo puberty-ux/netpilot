@@ -68,7 +68,7 @@ class HomeScreen extends StatelessWidget {
                   childAspectRatio: 1.55,
                   children: [
                     _Action(Icons.devices_rounded, 'Devices', '${app.devices.length} found', NP.accent, () => onNavigate(1)),
-                    _Action(Icons.tune_rounded, 'Control', 'Block · QoS · SNMP', NP.accent2, () => onNavigate(2)),
+                    _Action(Icons.tune_rounded, 'Easy setup', 'Speed · Block · Wi-Fi', NP.accent2, () => onNavigate(2)),
                     _Action(Icons.terminal_rounded, 'Terminal', 'Telnet console', NP.upload, () => onNavigate(3)),
                     _Action(Icons.public_rounded, 'Router page', app.settings.host, NP.warn,
                         () => openRouterPage(context, 'Router', '/')),

@@ -105,6 +105,68 @@ class SettingsStore {
       _p.getStringList(_kCmds) ?? List.of(defaultCommands);
   Future<void> saveCommands(List<String> c) => _p.setStringList(_kCmds, c);
 
+  // ----- per-device controls remembered by the app -----
+  Map<String, dynamic> _json(String key) {
+    final raw = _p.getString(key);
+    if (raw == null) return {};
+    return Map<String, dynamic>.from(jsonDecode(raw) as Map);
+  }
+
+  /// Saved priority name for a MAC ("top", "high", "low"), or null for normal.
+  String? priorityOf(String mac) => _json('priorities')[mac] as String?;
+
+  /// QoS rule number NetPilot uses for this device (picks 16, 15, 14… so it
+  /// stays away from rules you may have made yourself).
+  int qosRuleFor(String mac) {
+    final m = _json('qosRules');
+    final existing = m[mac];
+    if (existing is int) return existing;
+    final used = m.values.whereType<int>().toSet();
+    for (var i = 16; i >= 1; i--) {
+      if (!used.contains(i)) return i;
+    }
+    return 16;
+  }
+
+  Future<void> setPriority(String mac, String? level, int rule) async {
+    final p = _json('priorities');
+    final r = _json('qosRules');
+    if (level == null) {
+      p.remove(mac);
+    } else {
+      p[mac] = level;
+    }
+    r[mac] = rule;
+    await _p.setString('priorities', jsonEncode(p));
+    await _p.setString('qosRules', jsonEncode(r));
+  }
+
+  bool isBlocked(String mac) => _json('blocked')[mac] == true;
+
+  Map<String, String> blockedDevices() =>
+      _json('blockedNames').map((k, v) => MapEntry(k, v.toString()));
+
+  Future<void> setBlocked(String mac, bool blocked, String name) async {
+    final b = _json('blocked');
+    final n = _json('blockedNames');
+    if (blocked) {
+      b[mac] = true;
+      n[mac] = name;
+    } else {
+      b.remove(mac);
+      n.remove(mac);
+    }
+    await _p.setString('blocked', jsonEncode(b));
+    await _p.setString('blockedNames', jsonEncode(n));
+  }
+
+  String pathFor(String keyword, String fallback) {
+    for (final l in links()) {
+      if (l.title.toLowerCase().contains(keyword)) return l.path;
+    }
+    return fallback;
+  }
+
   int? get trafficIface => _p.getInt(_kIface);
   Future<void> setTrafficIface(int i) => _p.setInt(_kIface, i);
 }

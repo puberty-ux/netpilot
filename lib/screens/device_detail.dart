@@ -1,10 +1,12 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../main.dart';
 import '../models.dart';
 import '../services/net_controller.dart';
-import '../services/settings_store.dart';
+import '../services/router_fill.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
 import 'router_page.dart';
@@ -19,8 +21,142 @@ class DeviceDetail extends StatefulWidget {
 class _DeviceDetailState extends State<DeviceDetail> {
   final List<int?> _pings = [];
   bool _pinging = false;
+  late Priority _priority = _loadPriority();
+  late bool _blocked = app.store.isBlocked(widget.device.mac);
 
   NetDevice get d => widget.device;
+
+  Priority _loadPriority() {
+    final v = app.store.priorityOf(widget.device.mac);
+    return Priority.values.firstWhere((p) => p.name == v, orElse: () => Priority.normal);
+  }
+
+  Widget _priorityTile(Priority p) {
+    final selected = p == _priority;
+    final color = switch (p) {
+      Priority.top => NP.accent,
+      Priority.high => NP.accent2,
+      Priority.normal => NP.muted,
+      Priority.low => NP.warn,
+    };
+    final icon = switch (p) {
+      Priority.top => Icons.rocket_launch_rounded,
+      Priority.high => Icons.trending_up_rounded,
+      Priority.normal => Icons.horizontal_rule_rounded,
+      Priority.low => Icons.trending_down_rounded,
+    };
+    return Material(
+      color: selected ? color.withValues(alpha: 0.12) : Colors.transparent,
+      borderRadius: BorderRadius.circular(14),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(14),
+        onTap: selected ? null : () => _setPriority(p),
+        child: Padding(
+          padding: const EdgeInsets.all(10),
+          child: Row(children: [
+            IconBadge(icon, color: color, size: 40),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(p.title, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15)),
+                const SizedBox(height: 2),
+                Text(p.explain, style: const TextStyle(color: NP.muted, fontSize: 12, height: 1.35)),
+              ]),
+            ),
+            if (selected) Icon(Icons.check_circle_rounded, color: color),
+          ]),
+        ),
+      ),
+    );
+  }
+
+  Future<bool> _confirm(String title, String body, String action, {bool danger = false}) async {
+    final ok = await showModalBottomSheet<bool>(
+      context: context,
+      backgroundColor: NP.surface,
+      showDragHandle: true,
+      builder: (ctx) => Padding(
+        padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
+        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(title, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
+          const SizedBox(height: 10),
+          Text(body, style: const TextStyle(color: NP.muted, fontSize: 14, height: 1.45)),
+          const SizedBox(height: 20),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              minimumSize: const Size.fromHeight(52),
+              backgroundColor: danger ? NP.bad : null,
+            ),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: Text(action),
+          ),
+          const SizedBox(height: 8),
+          TextButton(
+            style: TextButton.styleFrom(minimumSize: const Size.fromHeight(44)),
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancel'),
+          ),
+        ]),
+      ),
+    );
+    return ok == true;
+  }
+
+  Future<void> _setPriority(Priority p) async {
+    final rule = app.store.qosRuleFor(d.mac);
+    final ok = await _confirm(
+      '${p.title} for ${d.displayName}?',
+      '${p.explain}\n\nNetPilot will open your router, fill in the settings for you, and you just tap Save.',
+      'Continue',
+    );
+    if (!ok || !mounted) return;
+    final job = FillJob.priority(
+      device: d,
+      level: p,
+      ruleIndex: rule,
+      path: app.store.pathFor('qos', '/advanced/adv_qos.htm'),
+      onSaved: () => app.store.setPriority(d.mac, p == Priority.normal ? null : p.name, rule),
+    );
+    final saved = await runFillJob(context, job);
+    if (saved && mounted) setState(() => _priority = p);
+  }
+
+  Future<bool> _isThisPhone() async {
+    try {
+      final ifs = await NetworkInterface.list(type: InternetAddressType.IPv4);
+      return ifs.any((i) => i.addresses.any((a) => a.address == d.ip));
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<void> _toggleBlock() async {
+    final block = !_blocked;
+    if (block && await _isThisPhone()) {
+      if (!mounted) return;
+      await _confirm('This is your phone',
+          'Blocking it would cut NetPilot off from your router. Pick a different device.', 'OK');
+      return;
+    }
+    if (!mounted) return;
+    final ok = await _confirm(
+      block ? 'Block ${d.displayName}?' : 'Unblock ${d.displayName}?',
+      block
+          ? 'It will be kicked off your Wi-Fi and can\'t join again until you unblock it here. Devices plugged in with a cable aren\'t affected.'
+          : 'It will be able to join your Wi-Fi again with the password.',
+      block ? 'Block device' : 'Unblock device',
+      danger: block,
+    );
+    if (!ok || !mounted) return;
+    final job = FillJob.block(
+      device: d,
+      block: block,
+      path: app.store.pathFor('wireless', '/basic/home_wireless.htm'),
+      onSaved: () => app.store.setBlocked(d.mac, block, d.displayName),
+    );
+    final saved = await runFillJob(context, job);
+    if (saved && mounted) setState(() => _blocked = block);
+  }
 
   Future<void> _pingTest() async {
     setState(() {
@@ -57,13 +193,6 @@ class _DeviceDetailState extends State<DeviceDetail> {
     if (name == null) return;
     await app.rename(d, name);
     if (mounted) setState(() {});
-  }
-
-  String _path(String keyword, String fallback) {
-    for (final l in app.store.links()) {
-      if (l.title.toLowerCase().contains(keyword)) return l.path;
-    }
-    return fallback;
   }
 
   @override
@@ -151,40 +280,53 @@ class _DeviceDetailState extends State<DeviceDetail> {
               ),
             ]),
           ),
-          const SectionTitle('Control'),
-          _actionTile(
-            Icons.block_rounded,
-            NP.bad,
-            'Block from Wi-Fi',
-            'Add this MAC to the router\'s wireless MAC filter',
-            () {
-              Clipboard.setData(ClipboardData(text: d.mac));
-              openRouterPage(context, 'Wireless MAC filter', _path('wireless', '/basic/home_wireless.htm'),
-                  hint: 'MAC ${d.mac} is copied. Scroll to "Wireless MAC Address Filter", set it to Active / Deny, paste the MAC and Save.');
-            },
+          const SectionTitle('Internet priority'),
+          NPCard(
+            padding: const EdgeInsets.all(8),
+            child: Column(children: [
+              for (final p in Priority.values) _priorityTile(p),
+            ]),
           ),
-          const SizedBox(height: 10),
-          _actionTile(
-            Icons.speed_rounded,
-            NP.accent2,
-            'Prioritize with QoS',
-            'Give this device high or low priority',
-            () {
-              Clipboard.setData(ClipboardData(text: d.ip));
-              openRouterPage(context, 'QoS rules', _path('qos', SettingsStore.defaultLinks[3].path),
-                  hint: 'IP ${d.ip} is copied. Activate QoS, add a rule with this IP as Source, and pick a queue: high to favour it, low to slow it down. This router cannot set an exact speed cap.');
-            },
+          const Padding(
+            padding: EdgeInsets.fromLTRB(6, 8, 6, 0),
+            child: Text(
+              'When the internet is busy, the router lets higher-priority devices go first. It can\'t set an exact speed.',
+              style: TextStyle(color: NP.muted, fontSize: 12, height: 1.4),
+            ),
           ),
-          const SizedBox(height: 10),
+          const SectionTitle('Wi-Fi access'),
+          NPCard(
+            child: Row(children: [
+              IconBadge(_blocked ? Icons.block_rounded : Icons.wifi_rounded, color: _blocked ? NP.bad : NP.good),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(_blocked ? 'Blocked from Wi-Fi' : 'Allowed on Wi-Fi',
+                      style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15)),
+                  Text(_blocked ? 'Can\'t join your Wi-Fi' : 'Can use your Wi-Fi normally',
+                      style: const TextStyle(color: NP.muted, fontSize: 12)),
+                ]),
+              ),
+              FilledButton.tonal(
+                style: FilledButton.styleFrom(
+                  backgroundColor: (_blocked ? NP.good : NP.bad).withValues(alpha: 0.18),
+                  foregroundColor: _blocked ? NP.good : NP.bad,
+                ),
+                onPressed: _toggleBlock,
+                child: Text(_blocked ? 'Unblock' : 'Block'),
+              ),
+            ]),
+          ),
+          const SectionTitle('More'),
           _actionTile(
             Icons.push_pin_rounded,
             NP.warn,
-            'Reserve this IP',
-            'Keep the same address for this device',
+            'Keep the same address',
+            'Makes priority settings stick to this device',
             () {
               Clipboard.setData(ClipboardData(text: d.mac));
-              openRouterPage(context, 'LAN & DHCP', _path('lan', '/basic/home_lan.htm'),
-                  hint: 'MAC ${d.mac} is copied. In the DHCP section, add a static lease for ${d.ip} with this MAC and Save.');
+              openRouterPage(context, 'LAN & DHCP', app.store.pathFor('lan', '/basic/home_lan.htm'),
+                  hint: 'MAC ${d.mac} is copied. In the DHCP part of this page, add a fixed address ${d.ip} for this MAC, then Save.');
             },
           ),
         ],

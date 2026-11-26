@@ -6,6 +6,7 @@ import '../services/settings_store.dart';
 import '../services/snmp.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
+import 'easy_setup.dart';
 import 'router_page.dart';
 
 class ControlScreen extends StatefulWidget {
@@ -64,11 +65,22 @@ class _ControlScreenState extends State<ControlScreen> {
       body: ListView(
         padding: const EdgeInsets.fromLTRB(16, 4, 16, 32),
         children: [
-          const InfoNote(
-            'The TD-W8961N has no per-device speed cap. NetPilot uses what the router does have: '
-            'MAC filter to block devices, QoS queues to raise or lower priority, and SNMP + telnet to monitor and manage it. '
-            'Open a device in Devices for one-tap Block / Prioritize.',
+          const Padding(
+            padding: EdgeInsets.fromLTRB(4, 0, 4, 14),
+            child: Text(
+              'Pick what you want to do. NetPilot fills in the router settings for you, and you just tap Save.',
+              style: TextStyle(color: NP.muted, fontSize: 14, height: 1.4),
+            ),
           ),
+          const EasySetup(),
+          const SectionTitle('Advanced'),
+          ExpansionTile(
+            shape: const Border(),
+            collapsedShape: const Border(),
+            tilePadding: const EdgeInsets.symmetric(horizontal: 4),
+            title: const Text('Router pages and SNMP tools', style: TextStyle(fontWeight: FontWeight.w600)),
+            subtitle: const Text('For people who know their router', style: TextStyle(color: NP.muted, fontSize: 12)),
+            children: [
           SectionTitle('Router pages',
               trailing: IconButton(
                   visualDensity: VisualDensity.compact,
@@ -95,6 +107,8 @@ class _ControlScreenState extends State<ControlScreen> {
           ),
           const SectionTitle('SNMP explorer'),
           const _SnmpExplorer(),
+            ],
+          ),
         ],
       ),
     );

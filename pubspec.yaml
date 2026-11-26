@@ -1,7 +1,7 @@
 name: netpilot
 description: "NetPilot - manage your TP-Link ADSL router and the devices on your Wi-Fi."
 publish_to: 'none'
-version: 1.0.1+2
+version: 1.1.0+3
 
 environment:
   sdk: ">=3.4.0 <4.0.0"
