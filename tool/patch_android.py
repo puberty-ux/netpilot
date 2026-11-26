@@ -36,5 +36,22 @@ for d in os.listdir(brand):
     if os.path.isfile(src) and os.path.isdir(dst_dir):
         shutil.copy(src, os.path.join(dst_dir, "ic_launcher.png"))
 
+# Android lint crashes on some plugin sources (tooling bug); it is not
+# needed to produce an APK, so switch the release lint tasks off.
+lint_block = """
+subprojects {
+    tasks.matching { it.name.startsWith("lintVital") }.configureEach { enabled = false }
+}
+"""
+for name in ("build.gradle.kts", "build.gradle"):
+    path = os.path.join(root, "android", name)
+    if os.path.isfile(path):
+        with open(path, encoding="utf-8") as f:
+            content = f.read()
+        if "lintVital" not in content:
+            with open(path, "a", encoding="utf-8") as f:
+                f.write(lint_block)
+        break
+
 print("Android project patched:")
 print(xml)
